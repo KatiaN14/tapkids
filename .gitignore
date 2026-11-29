@@ -1,0 +1,4 @@
+firmware/tapkids/secrets.h
+
+# Contrasenas de Mosquitto (cada uno genera las suyas, ver README)
+server/mosquitto/config/passwd
