@@ -1,5 +1,5 @@
 # =============================================================================
-# TapKids - Servidores de la PL2
+# TapKids - Servidores
 # Arrancar:  docker compose up -d      (desde esta carpeta server/)
 # Parar:     docker compose down       (los datos NO se pierden: estan en volumenes)
 # Ver logs:  docker compose logs -f mosquitto
@@ -8,19 +8,28 @@ services:
 
   # ---------------------------------------------------------------------------
   # Broker MQTT: recibe los mensajes de la pulsera y los reparte a quien
-  # este suscrito (Node-RED). Es el "cartero" del sistema.
+  # este suscrito (Node-RED)
   # ---------------------------------------------------------------------------
   mosquitto:
     image: eclipse-mosquitto:2          # imagen oficial de Mosquitto, version 2
-    container_name: tapkids-mosquitto   # nombre fijo para reconocerlo en Docker Desktop
+    container_name: tapkids-mosquitto
     ports:
       - "1883:1883"                     # puerto MQTT: PC:contenedor (la ESP32 entra por aqui)
     volumes:
-      - ./mosquitto/config:/mosquitto/config   # nuestra configuracion (conf, acl, passwd)
-      - mosquitto-data:/mosquitto/data         # volumen persistente: mensajes retained y sesiones
-    restart: unless-stopped             # si se cae, Docker lo vuelve a arrancar solo
+      - ./mosquitto/config:/mosquitto/config
+      - mosquitto-data:/mosquitto/data
+    restart: unless-stopped
+    command:
+      - sh
+      - -c
+      - >-
+        mkdir -p /mosquitto/secure &&
+        cp /mosquitto/config/passwd /mosquitto/config/acl /mosquitto/secure/ &&
+        chown -R mosquitto:mosquitto /mosquitto/secure &&
+        chmod 0700 /mosquitto/secure && chmod 0600 /mosquitto/secure/* &&
+        exec mosquitto -c /mosquitto/config/mosquitto.conf
 
-  # En el paso 4 se anadiran aqui:  nodered  y  mongo
+  # En el futuro se anadiran aqui:  nodered  y  mongo
 
 # Volumenes con nombre: Docker los guarda aparte y sobreviven a "docker compose down"
 volumes:

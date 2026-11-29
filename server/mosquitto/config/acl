@@ -1,20 +1,18 @@
 # =============================================================================
-# Lista de control de acceso (ACL) - TapKids
+# Lista de control de acceso (ACL)
 # "write" = puede publicar, "read" = puede suscribirse, "readwrite" = ambas
 # Topics: tapkids/<aula>/<pulsera>/<tipo>
 # =============================================================================
 
 # Pulsera b01: solo publica en SUS topics y solo lee las ordenes dirigidas a ella.
-# Si alguien le robara la contrasena, no podria hacerse pasar por otra pulsera.
 user b01
 topic write tapkids/aula3B/b01/event
 topic write tapkids/aula3B/b01/ctx
 topic write tapkids/aula3B/b01/status
 topic write tapkids/aula3B/b01/ack
-topic read  tapkids/aula3B/b01/config
-topic read  tapkids/aula3B/b01/cmd
+topic read tapkids/aula3B/b01/config
+topic read tapkids/aula3B/b01/cmd
 
 # Node-RED (el servidor): lee y escribe en todo lo de TapKids.
-# Tambien lo usaremos en MQTT Explorer para hacer pruebas.
 user nodered
 topic readwrite tapkids/#
