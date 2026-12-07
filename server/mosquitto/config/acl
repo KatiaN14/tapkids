@@ -4,14 +4,16 @@
 # Topics: tapkids/<aula>/<pulsera>/<tipo>
 # =============================================================================
 
-# Pulsera b01: solo publica en SUS topics y solo lee las ordenes dirigidas a ella.
-user b01
-topic write tapkids/aula3B/b01/event
-topic write tapkids/aula3B/b01/ctx
-topic write tapkids/aula3B/b01/status
-topic write tapkids/aula3B/b01/ack
-topic read tapkids/aula3B/b01/config
-topic read tapkids/aula3B/b01/cmd
+# Pulseras: cada una se conecta con un usuario igual a su identificador
+# (b01, b02, ...). %u se sustituye por ese usuario, asi que cada pulsera
+# solo publica en SUS topics y solo lee las ordenes dirigidas a ella.
+# Para anadir una pulsera basta con crear su usuario en passwd.
+pattern write tapkids/+/%u/event
+pattern write tapkids/+/%u/ctx
+pattern write tapkids/+/%u/status
+pattern write tapkids/+/%u/ack
+pattern read tapkids/+/%u/config
+pattern read tapkids/+/%u/cmd
 
 # Node-RED (el servidor): lee y escribe en todo lo de TapKids.
 user nodered

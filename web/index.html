@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TapKids - Mensajes</title>
+  <link rel="stylesheet" href="css/tapkids.css">
+</head>
+<body>
+  <header>
+    <h1>TapKids</h1>
+    <span id="pulseras">Buscando pulseras...</span>
+    <nav>
+      <a href="index.html" class="activa">Mensajes</a>
+      <a href="monitor.html">Monitor</a>
+    </nav>
+  </header>
+
+  <main>
+    <p class="aviso" id="aviso" hidden></p>
+    <!-- Avisos de las pulseras: bateria baja o conexion perdida -->
+    <div id="avisos-pulseras"></div>
+
+    <h2>Mensajes sin atender</h2>
+    <div id="pendientes"></div>
+
+    <h2>Historial</h2>
+    <ul class="historial" id="historial"></ul>
+
+    <h2>Alumnos</h2>
+    <p class="nota">Escribe el nombre del alumno que lleva cada pulsera. Los nombres se guardan solo en este ordenador: no se envían a la pulsera ni al servidor.</p>
+    <table class="alumnos">
+      <thead><tr><th>Pulsera</th><th>Alumno</th><th>Estado</th></tr></thead>
+      <tbody id="alumnos"></tbody>
+    </table>
+  </main>
+
+  <script src="js/comun.js"></script>
+  <script src="js/tapkids.js"></script>
+</body>
+</html>

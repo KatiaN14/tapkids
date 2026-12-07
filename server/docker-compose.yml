@@ -30,6 +30,64 @@ services:
         exec mosquitto -c /mosquitto/config/mosquitto.conf
 
   # ---------------------------------------------------------------------------
+  # Base de datos MongoDB: guarda el historico de eventos, lecturas de los
+  # sensores, estados de la pulsera y ordenes enviadas desde la web.
+  # La primera vez (volumen vacio) ejecuta mongo/init/01-tapkids.js, que crea
+  # las colecciones, los indices y el usuario de la aplicacion.
+  # ---------------------------------------------------------------------------
+  mongo:
+    image: mongo:7
+    container_name: tapkids-mongo
+    ports:
+      # Solo accesible desde tu propio PC (para MongoDB Compass), no desde la red
+      - "127.0.0.1:27017:27017"
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USER}     # administrador (server/.env)
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASS}
+      MONGO_INITDB_DATABASE: tapkids
+      TAPKIDS_DB_USER: nodered                           # usuario que usara Node-RED
+      TAPKIDS_DB_PASS: ${MONGO_APP_PASS}
+    volumes:
+      - mongo-data:/data/db                              # datos persistentes
+      - ./mongo/init:/docker-entrypoint-initdb.d:ro      # script de inicializacion
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------------------
+  # Node-RED: une todo. Recibe lo que manda la pulsera por MQTT, lo guarda en
+  # MongoDB y se lo pasa a la web; y envia a la pulsera las ordenes de la web.
+  #   Web del proyecto:   http://localhost:1880/
+  #   Editor de flujos:   http://localhost:1880/admin
+  # Los flujos estan en nodered/flows.json (se guardan en el repositorio).
+  # ---------------------------------------------------------------------------
+  nodered:
+    build: ./nodered                    # imagen oficial + driver de MongoDB (nodered/Dockerfile)
+    container_name: tapkids-nodered
+    ports:
+      - "1880:1880"                     # accesible desde otros equipos de la red (PC del profesor)
+    environment:
+      TZ: Europe/Madrid
+      MQTT_HOST: mosquitto              # dentro de Docker, cada servicio se llama por su nombre
+      MQTT_PORT: "1883"
+      MQTT_USER: nodered
+      MQTT_PASS: ${NODERED_MQTT_PASS}   # server/.env
+      MONGO_URL: mongodb://nodered:${MONGO_APP_PASS}@mongo:27017/tapkids?authSource=tapkids
+    volumes:
+      - ./nodered:/data                 # flujos y configuracion (persistentes, en el repo)
+      - ../web:/web:ro                  # la aplicacion web
+    depends_on:
+      mosquitto:
+        condition: service_started
+      mongo:
+        condition: service_healthy      # espera a que la base de datos este lista
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------------------
   # Pulsera simulada (OPCIONAL): se hace pasar por la pulsera b01 y manda los
   # mismos mensajes que la ESP32. Sirve para probar Node-RED y la web sin placa.
   # Solo arranca si se pide:   docker compose --profile sim up -d
@@ -55,8 +113,8 @@ services:
     command: sh -c "pip install --quiet --disable-pip-version-check paho-mqtt==2.1.0 && python /app/simulador.py"
     restart: unless-stopped
 
-  # En el futuro se anadiran aqui:  nodered  y  mongo
 
 # Volumenes con nombre: Docker los guarda aparte y sobreviven a "docker compose down"
 volumes:
   mosquitto-data:
+  mongo-data:

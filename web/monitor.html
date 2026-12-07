@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TapKids - Monitor</title>
+  <link rel="stylesheet" href="css/tapkids.css">
+  <link rel="stylesheet" href="css/monitor.css">
+</head>
+<body>
+  <header>
+    <h1>TapKids</h1>
+    <span>Sistema wearable de comunicación asistiva</span>
+    <nav>
+      <a href="index.html">Mensajes</a>
+      <a href="monitor.html" class="activa">Monitor</a>
+    </nav>
+  </header>
+
+  <main>
+    <p class="aviso" id="aviso" hidden></p>
+
+    <p class="selector">
+      <label for="selector-pulsera">Pulsera:</label>
+      <select id="selector-pulsera"><option>Cargando...</option></select>
+    </p>
+
+    <div class="columnas">
+      <section class="caja">
+        <h2>Estado general</h2>
+        <table class="datos">
+          <tr><td>Pulsera</td><td><span class="punto" id="punto-pulsera"></span><span id="pulsera">-</span></td></tr>
+          <tr><td>Batería</td><td id="bateria">-</td></tr>
+          <tr><td>Señal Wi-Fi</td><td id="rssi">-</td></tr>
+          <tr><td>Broker MQTT</td><td><span class="punto" id="punto-mqtt"></span><span id="mqtt">-</span></td></tr>
+          <tr><td>Última actualización</td><td id="actualizado">-</td></tr>
+        </table>
+      </section>
+
+      <section class="caja">
+        <h2>Sensores</h2>
+        <table class="datos">
+          <tr><td>Luz (LDR)</td><td><b id="luz">-</b> lux</td></tr>
+          <tr><td>Ruido (MAX4466)</td><td><b id="ruido">-</b> dB</td></tr>
+          <tr><td>Modo</td><td><b id="modo">-</b></td></tr>
+        </table>
+        <p class="nota" id="fallos"></p>
+      </section>
+
+      <section class="caja">
+        <h2>Actuadores</h2>
+        <table class="datos">
+          <tr><td>Buzzer</td><td id="buzzer">-</td></tr>
+          <tr><td>Último aviso</td><td id="ultima-accion">-</td></tr>
+        </table>
+      </section>
+    </div>
+
+    <h2>Gráficas (última hora)</h2>
+    <div class="columnas dos">
+      <div class="caja"><h3>Luz (lux)</h3><div class="grafica"><canvas id="grafica-luz"></canvas></div></div>
+      <div class="caja"><h3>Ruido (dB)</h3><div class="grafica"><canvas id="grafica-ruido"></canvas></div></div>
+    </div>
+    <p class="nota">Las líneas discontinuas son los umbrales de entrada en penumbra y en modo ruidoso.</p>
+
+    <h2>Control de la pulsera</h2>
+    <div class="columnas dos">
+      <section class="caja">
+        <h3>Probar actuadores</h3>
+        <button data-orden="test_led">Probar LED</button>
+        <button data-orden="test_buzzer">Probar buzzer</button>
+        <button data-orden="test_vibration">Probar vibración</button>
+
+        <h3>Buzzer</h3>
+        <label><input type="checkbox" id="check-buzzer"> Buzzer activado</label>
+      </section>
+
+      <section class="caja">
+        <h3>Umbrales</h3>
+        <form id="form-umbrales">
+          <label>Entrar en penumbra por debajo de <input type="number" id="lux_on"> lux</label>
+          <label>Salir de penumbra por encima de <input type="number" id="lux_off"> lux</label>
+          <label>Modo ruidoso por encima de <input type="number" id="db_on"> dB</label>
+          <label>Salir del modo ruidoso por debajo de <input type="number" id="db_off"> dB</label>
+          <button type="submit">Guardar umbrales</button>
+          <span id="resultado-umbrales"></span>
+        </form>
+      </section>
+    </div>
+
+    <h2>Órdenes enviadas</h2>
+    <table class="ordenes">
+      <thead><tr><th>Hora</th><th>Orden</th><th>Respuesta de la pulsera</th></tr></thead>
+      <tbody id="ordenes"></tbody>
+    </table>
+  </main>
+
+  <script src="js/vendor/chart.umd.min.js"></script>
+  <script src="js/comun.js"></script>
+  <script src="js/monitor.js"></script>
+</body>
+</html>

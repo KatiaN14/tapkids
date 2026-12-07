@@ -1,0 +1,721 @@
+[
+    {
+        "id": "tab_mqtt",
+        "type": "tab",
+        "label": "1. Pulsera → Base de datos",
+        "disabled": false,
+        "info": "Recibe por MQTT lo que publica cada pulsera (event, ctx, status, ack),\nlo valida, lo guarda en MongoDB y lo reenvia en directo a la web por WebSocket."
+    },
+    {
+        "id": "tab_api",
+        "type": "tab",
+        "label": "2. API de la web",
+        "disabled": false,
+        "info": "Endpoints HTTP que usa la web: consultar datos y enviar ordenes a la pulsera."
+    },
+    {
+        "id": "broker",
+        "type": "mqtt-broker",
+        "name": "Mosquitto (TapKids)",
+        "broker": "${MQTT_HOST}",
+        "port": "${MQTT_PORT}",
+        "clientid": "tapkids-nodered",
+        "autoConnect": true,
+        "usetls": false,
+        "protocolVersion": "4",
+        "keepalive": "30",
+        "cleansession": false,
+        "autoUnsubscribe": true,
+        "birthTopic": "",
+        "birthQos": "0",
+        "birthRetain": "false",
+        "birthPayload": "",
+        "birthMsg": {},
+        "closeTopic": "",
+        "closeQos": "0",
+        "closeRetain": "false",
+        "closePayload": "",
+        "closeMsg": {},
+        "willTopic": "",
+        "willQos": "0",
+        "willRetain": "false",
+        "willPayload": "",
+        "willMsg": {},
+        "userProps": "",
+        "sessionExpiry": ""
+    },
+    {
+        "id": "ws_live",
+        "type": "websocket-listener",
+        "path": "/ws/live",
+        "wholemsg": "false"
+    },
+    {
+        "id": "c_t1",
+        "type": "comment",
+        "z": "tab_mqtt",
+        "name": "Topics: tapkids/<aula>/<pulsera>/<tipo>   (usuario MQTT: nodered)",
+        "info": "",
+        "x": 280,
+        "y": 40,
+        "wires": []
+    },
+    {
+        "id": "in_event",
+        "type": "mqtt in",
+        "z": "tab_mqtt",
+        "name": "+/+/event",
+        "topic": "tapkids/+/+/event",
+        "qos": "1",
+        "datatype": "json",
+        "broker": "broker",
+        "nl": false,
+        "rap": true,
+        "rh": 0,
+        "inputs": 0,
+        "x": 130,
+        "y": 100,
+        "wires": [
+            [
+                "f_event"
+            ]
+        ]
+    },
+    {
+        "id": "f_event",
+        "type": "function",
+        "z": "tab_mqtt",
+        "name": "Procesar evento",
+        "func": "// Topic: tapkids/<aula>/<pulsera>/<tipo>. La pulsera solo puede publicar en\n// SUS topics (ACL del broker), asi que el aula y la pulsera se toman del topic.\nconst [, aula, band] = msg.topic.split(\"/\");\n\nconst db = global.get(\"db\");\nconst p = msg.payload;\nconst TEXTO = { HELP: \"Necesito ayuda\", LEAVE: \"Necesito salir un momento\", YES: \"Sí / estoy bien\" };\n\n// 1) Validacion: lo que no cumple el formato se descarta (y queda en el log)\nif (!p || typeof p !== \"object\" || !TEXTO[p.msg] ||\n    !Number.isInteger(p.seq) || !Number.isInteger(p.boot) ||\n    !Number.isInteger(p.taps) || p.taps < 1 || p.taps > 3) {\n    node.warn(`Evento descartado (formato no valido) en ${msg.topic}: ${JSON.stringify(p)}`);\n    return null;\n}\n\n// 2) Hora real de la pulsacion: si estuvo en la cola sin red, age_ms > 0\nconst ahora = new Date();\nconst ageMs = Math.max(0, Number(p.age_ms) || 0);\nconst ts = new Date(ahora.getTime() - ageMs);\nconst ctx = p.ctx || {};\n\n// 3) Volumen del aviso en el ordenador del profesor:\n//    - PENUMBRA: suave (la pulsera no pita y no se quiere molestar en la proyeccion)\n//    - ruido por encima del umbral (RF7): alto\n//    - resto: normal\nconst estado = (global.get(\"estado\") || {})[band] || {};\nconst dbOn = estado.status?.config?.db_on ?? 70;\nlet volumen = \"normal\";\nif (ctx.mode === \"PENUMBRA\") volumen = \"suave\";\nelse if (ctx.mode === \"RUIDOSO\" || Number(ctx.noise_db) >= dbOn) volumen = \"alto\";\n\nconst doc = {\n    band, aula, boot: p.boot, seq: p.seq,\n    msg: p.msg, text: TEXTO[p.msg], taps: p.taps,\n    ts, received_at: ahora, age_ms: ageMs,\n    ctx: { light: ctx.light ?? null, noise_db: ctx.noise_db ?? null, mode: ctx.mode ?? null },\n    volume: volumen,\n    attended_at: null        // se rellena cuando el profesor pulsa \"Atendido\"\n};\n\n// 4) Guardar. Si la pulsera lo reenvio (QoS 1), el indice unico boot+seq lo rechaza\ntry {\n    const r = await db.collection(\"events\").insertOne(doc);\n    doc._id = r.insertedId;\n} catch (e) {\n    if (e.code === 11000) {\n        node.log(`Duplicado ignorado: ${band} boot=${p.boot} seq=${p.seq}`);\n        return null;\n    }\n    throw e;\n}\n\nnode.status({ fill: \"green\", shape: \"dot\",\n              text: `${band}: ${p.msg} ${ahora.toLocaleTimeString(\"es-ES\")}` });\nmsg.payload = { type: \"event\", data: doc };\nreturn msg;\n",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 360,
+        "y": 100,
+        "wires": [
+            [
+                "f_difundir"
+            ]
+        ],
+        "info": "Valida, calcula el volumen del aviso, quita duplicados y guarda en events"
+    },
+    {
+        "id": "in_ctx",
+        "type": "mqtt in",
+        "z": "tab_mqtt",
+        "name": "+/+/ctx",
+        "topic": "tapkids/+/+/ctx",
+        "qos": "0",
+        "datatype": "json",
+        "broker": "broker",
+        "nl": false,
+        "rap": true,
+        "rh": 0,
+        "inputs": 0,
+        "x": 130,
+        "y": 160,
+        "wires": [
+            [
+                "f_ctx"
+            ]
+        ]
+    },
+    {
+        "id": "f_ctx",
+        "type": "function",
+        "z": "tab_mqtt",
+        "name": "Guardar lectura",
+        "func": "// Topic: tapkids/<aula>/<pulsera>/<tipo>. La pulsera solo puede publicar en\n// SUS topics (ACL del broker), asi que el aula y la pulsera se toman del topic.\nconst [, aula, band] = msg.topic.split(\"/\");\n\nconst db = global.get(\"db\");\nconst p = msg.payload;\nif (!p || typeof p !== \"object\" || typeof p.light !== \"number\" || typeof p.noise_db !== \"number\") {\n    node.warn(`Contexto descartado (formato no valido) en ${msg.topic}`);\n    return null;\n}\n\nconst doc = {\n    ts: new Date(), band, aula,\n    light: p.light, light_raw: p.light_raw ?? null,\n    noise_db: p.noise_db, mic_raw: p.mic_raw ?? null,\n    mode: p.mode, buzzer: p.buzzer ?? null, buzzer_active: p.buzzer_active ?? null,\n    faults: p.faults || { light: false, mic: false },\n    reason: p.reason || \"periodic\"\n};\n\n// Ultimo valor en memoria (para /api/state) y a la base de datos (para graficas)\nconst estado = global.get(\"estado\") || {};\nestado[band] = { ...(estado[band] || {}), ctx: doc };\nglobal.set(\"estado\", estado);\nawait db.collection(\"readings\").insertOne(doc);\n\nnode.status({ fill: \"blue\", shape: \"dot\",\n              text: `${band}: ${p.light} lux, ${p.noise_db} dB, ${p.mode}` });\nmsg.payload = { type: \"ctx\", data: doc };\nreturn msg;\n",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 360,
+        "y": 160,
+        "wires": [
+            [
+                "f_difundir"
+            ]
+        ],
+        "info": "Guarda luz/ruido/modo en readings (graficas)"
+    },
+    {
+        "id": "in_status",
+        "type": "mqtt in",
+        "z": "tab_mqtt",
+        "name": "+/+/status",
+        "topic": "tapkids/+/+/status",
+        "qos": "1",
+        "datatype": "json",
+        "broker": "broker",
+        "nl": false,
+        "rap": true,
+        "rh": 0,
+        "inputs": 0,
+        "x": 130,
+        "y": 220,
+        "wires": [
+            [
+                "f_status"
+            ]
+        ]
+    },
+    {
+        "id": "f_status",
+        "type": "function",
+        "z": "tab_mqtt",
+        "name": "Guardar estado",
+        "func": "// Topic: tapkids/<aula>/<pulsera>/<tipo>. La pulsera solo puede publicar en\n// SUS topics (ACL del broker), asi que el aula y la pulsera se toman del topic.\nconst [, aula, band] = msg.topic.split(\"/\");\n\nconst db = global.get(\"db\");\nconst p = msg.payload;\nif (!p || typeof p !== \"object\" || ![\"online\", \"offline\"].includes(p.state)) {\n    node.warn(`Estado descartado (formato no valido) en ${msg.topic}`);\n    return null;\n}\n\nconst doc = { ts: new Date(), band, aula, ...p };\ndelete doc.id;\n\n// Bateria baja: la LOLIN D32 mide la bateria por GPIO35 y la pulsera la envia en bat_v.\n// Por debajo de 3,5 V a una Li-Po le queda poco; se avisa al profesor en pantalla.\nconst BATERIA_BAJA_V = 3.5;\ndoc.bateria_baja = typeof p.bat_v === \"number\" && p.bat_v < BATERIA_BAJA_V;\n// El \"offline\" del last will no trae bateria: se conserva el ultimo valor conocido\n\nconst estado = global.get(\"estado\") || {};\nconst anterior = estado[band]?.status || {};\nif (!doc.config && anterior.config) doc.config = anterior.config;\nif (doc.bat_v === undefined && anterior.bat_v !== undefined) {\n    doc.bat_v = anterior.bat_v;\n    doc.bateria_baja = anterior.bateria_baja;\n}\nestado[band] = { ...(estado[band] || {}), status: doc };\nglobal.set(\"estado\", estado);\n\n// status es \"retained\": al arrancar Node-RED el broker reenvia el ultimo.\n// Ese no es un cambio nuevo, asi que no se guarda otra vez en el historial.\nif (!msg.retain) await db.collection(\"status\").insertOne(doc);\n\nnode.status({ fill: p.state === \"online\" ? \"green\" : \"red\", shape: \"ring\", text: `${band}: ${p.state}` });\nmsg.payload = { type: \"status\", data: doc };\nreturn msg;\n",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 360,
+        "y": 220,
+        "wires": [
+            [
+                "f_difundir"
+            ]
+        ],
+        "info": "Online/offline, bateria y configuracion vigente"
+    },
+    {
+        "id": "in_ack",
+        "type": "mqtt in",
+        "z": "tab_mqtt",
+        "name": "+/+/ack",
+        "topic": "tapkids/+/+/ack",
+        "qos": "1",
+        "datatype": "json",
+        "broker": "broker",
+        "nl": false,
+        "rap": true,
+        "rh": 0,
+        "inputs": 0,
+        "x": 130,
+        "y": 280,
+        "wires": [
+            [
+                "f_ack"
+            ]
+        ]
+    },
+    {
+        "id": "f_ack",
+        "type": "function",
+        "z": "tab_mqtt",
+        "name": "Emparejar respuesta",
+        "func": "// Topic: tapkids/<aula>/<pulsera>/<tipo>. La pulsera solo puede publicar en\n// SUS topics (ACL del broker), asi que el aula y la pulsera se toman del topic.\nconst [, aula, band] = msg.topic.split(\"/\");\n\nconst db = global.get(\"db\");\nconst p = msg.payload;\nif (!p || typeof p !== \"object\") return null;\n\nconst ack = { ts: new Date(), ok: !!p.ok, detail: p.detail || \"\" };\n// Se empareja con la orden enviada desde la web gracias a ref (= id de la orden)\nif (p.ref) {\n    await db.collection(\"commands\").updateOne({ ref: p.ref }, { $set: { ack } });\n}\nnode.status({ fill: p.ok ? \"green\" : \"red\", shape: \"dot\", text: `${band}: ${p.action || p.type} ${p.ok ? \"OK\" : \"ERROR\"}` });\nmsg.payload = { type: \"ack\", data: { band, ref: p.ref || \"\", kind: p.type, action: p.action || \"\", ...ack } };\nreturn msg;\n",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 360,
+        "y": 280,
+        "wires": [
+            [
+                "f_difundir"
+            ]
+        ],
+        "info": "Rellena el campo ack de la orden en commands"
+    },
+    {
+        "id": "f_difundir",
+        "type": "function",
+        "z": "tab_mqtt",
+        "name": "A JSON",
+        "func": "// El WebSocket envia texto: se convierte el objeto a JSON\nmsg.payload = JSON.stringify(msg.payload);\nreturn msg;\n",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 600,
+        "y": 190,
+        "wires": [
+            [
+                "ws_out"
+            ]
+        ],
+        "info": ""
+    },
+    {
+        "id": "ws_out",
+        "type": "websocket out",
+        "z": "tab_mqtt",
+        "name": "/ws/live (web)",
+        "server": "ws_live",
+        "client": "",
+        "x": 780,
+        "y": 190,
+        "wires": []
+    },
+    {
+        "id": "st_mqtt",
+        "type": "status",
+        "z": "tab_mqtt",
+        "name": "Estado MQTT",
+        "scope": [
+            "in_event"
+        ],
+        "x": 120,
+        "y": 360,
+        "wires": [
+            [
+                "f_mqtt_estado"
+            ]
+        ]
+    },
+    {
+        "id": "f_mqtt_estado",
+        "type": "function",
+        "z": "tab_mqtt",
+        "name": "Guardar estado conexion",
+        "func": "// Estado de la conexion con el broker (lo muestra /api/state)\nglobal.set(\"mqtt_ok\", msg.status?.fill === \"green\");\nreturn null;\n",
+        "outputs": 0,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 360,
+        "y": 360,
+        "wires": [],
+        "info": ""
+    },
+    {
+        "id": "catch_t1",
+        "type": "catch",
+        "z": "tab_mqtt",
+        "name": "Errores",
+        "scope": null,
+        "uncaught": false,
+        "x": 110,
+        "y": 420,
+        "wires": [
+            [
+                "dbg_t1"
+            ]
+        ]
+    },
+    {
+        "id": "dbg_t1",
+        "type": "debug",
+        "z": "tab_mqtt",
+        "name": "Ver errores",
+        "active": true,
+        "tosidebar": true,
+        "console": true,
+        "tostatus": false,
+        "complete": "error",
+        "targetType": "msg",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 320,
+        "y": 420,
+        "wires": []
+    },
+    {
+        "id": "c_t2",
+        "type": "comment",
+        "z": "tab_api",
+        "name": "La web se sirve desde la carpeta web/ en http://localhost:1880/",
+        "info": "",
+        "x": 250,
+        "y": 40,
+        "wires": []
+    },
+    {
+        "id": "http_state",
+        "type": "http in",
+        "z": "tab_api",
+        "name": "GET /api/state",
+        "url": "/api/state",
+        "method": "get",
+        "upload": false,
+        "swaggerDoc": "",
+        "x": 140,
+        "y": 100,
+        "wires": [
+            [
+                "f_api_state"
+            ]
+        ]
+    },
+    {
+        "id": "f_api_state",
+        "type": "function",
+        "z": "tab_api",
+        "name": "Consultar state",
+        "func": "// Estado actual de la pulsera (conexion, sensores, configuracion)\nconst estado = global.get(\"estado\") || {};\nmsg.payload = {\n    proyecto: \"TapKids\",\n    servidor: { hora: new Date(), mqtt: global.get(\"mqtt_ok\") ?? null },\n    pulseras: estado\n};\nreturn msg;\n",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 380,
+        "y": 100,
+        "wires": [
+            [
+                "resp"
+            ]
+        ],
+        "info": ""
+    },
+    {
+        "id": "http_events",
+        "type": "http in",
+        "z": "tab_api",
+        "name": "GET /api/events",
+        "url": "/api/events",
+        "method": "get",
+        "upload": false,
+        "swaggerDoc": "",
+        "x": 140,
+        "y": 150,
+        "wires": [
+            [
+                "f_api_events"
+            ]
+        ]
+    },
+    {
+        "id": "f_api_events",
+        "type": "function",
+        "z": "tab_api",
+        "name": "Consultar events",
+        "func": "// GET /api/events?limit=50&band=b01&pending=1\nconst db = global.get(\"db\");\nconst q = msg.req.query || {};\nconst limite = Math.min(Math.max(parseInt(q.limit) || 50, 1), 500);\nconst filtro = {};\nif (q.band) filtro.band = String(q.band);\nif (q.pending === \"1\") filtro.attended_at = null;     // solo los que no se han atendido\nmsg.payload = await db.collection(\"events\").find(filtro).sort({ ts: -1 }).limit(limite).toArray();\nreturn msg;\n",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 380,
+        "y": 150,
+        "wires": [
+            [
+                "resp"
+            ]
+        ],
+        "info": ""
+    },
+    {
+        "id": "http_readings",
+        "type": "http in",
+        "z": "tab_api",
+        "name": "GET /api/readings",
+        "url": "/api/readings",
+        "method": "get",
+        "upload": false,
+        "swaggerDoc": "",
+        "x": 140,
+        "y": 200,
+        "wires": [
+            [
+                "f_api_readings"
+            ]
+        ]
+    },
+    {
+        "id": "f_api_readings",
+        "type": "function",
+        "z": "tab_api",
+        "name": "Consultar readings",
+        "func": "// GET /api/readings?minutes=60&band=b01  -> lecturas para las graficas\nconst db = global.get(\"db\");\nconst q = msg.req.query || {};\nconst minutos = Math.min(Math.max(parseInt(q.minutes) || 60, 1), 7 * 24 * 60);\nconst filtro = { ts: { $gte: new Date(Date.now() - minutos * 60000) } };\nif (q.band) filtro.band = String(q.band);\nmsg.payload = await db.collection(\"readings\")\n    .find(filtro, { projection: { _id: 0, ts: 1, band: 1, light: 1, noise_db: 1, mode: 1 } })\n    .sort({ ts: 1 }).limit(5000).toArray();\nreturn msg;\n",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 380,
+        "y": 200,
+        "wires": [
+            [
+                "resp"
+            ]
+        ],
+        "info": ""
+    },
+    {
+        "id": "http_commands",
+        "type": "http in",
+        "z": "tab_api",
+        "name": "GET /api/commands",
+        "url": "/api/commands",
+        "method": "get",
+        "upload": false,
+        "swaggerDoc": "",
+        "x": 140,
+        "y": 250,
+        "wires": [
+            [
+                "f_api_commands"
+            ]
+        ]
+    },
+    {
+        "id": "f_api_commands",
+        "type": "function",
+        "z": "tab_api",
+        "name": "Consultar commands",
+        "func": "// GET /api/commands?limit=30&band=b01  -> historial de ordenes con su respuesta\nconst db = global.get(\"db\");\nconst limite = Math.min(Math.max(parseInt(msg.req.query?.limit) || 30, 1), 500);\nconst filtro = msg.req.query?.band ? { band: String(msg.req.query.band) } : {};\nmsg.payload = await db.collection(\"commands\").find(filtro).sort({ ts: -1 }).limit(limite).toArray();\nreturn msg;\n",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 380,
+        "y": 250,
+        "wires": [
+            [
+                "resp"
+            ]
+        ],
+        "info": ""
+    },
+    {
+        "id": "http_cmd",
+        "type": "http in",
+        "z": "tab_api",
+        "name": "POST /api/cmd",
+        "url": "/api/cmd",
+        "method": "post",
+        "upload": false,
+        "swaggerDoc": "",
+        "x": 160,
+        "y": 330,
+        "wires": [
+            [
+                "f_api_cmd"
+            ]
+        ]
+    },
+    {
+        "id": "f_api_cmd",
+        "type": "function",
+        "z": "tab_api",
+        "name": "Enviar orden",
+        "func": "\n// Crea la orden, la guarda en \"commands\" y prepara el mensaje MQTT.\nasync function enviarOrden(band, kind, action, params) {\n    const db = global.get(\"db\");\n    const estado = (global.get(\"estado\") || {})[band] || {};\n    const aula = estado.status?.aula || env.get(\"AULA_DEFECTO\") || \"aula3B\";\n    const ref = \"w\" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);\n    const doc = { ts: new Date(), band, aula, kind, ref, action: action || null,\n                  params: params || null, source: \"web\", ack: null };\n    await db.collection(\"commands\").insertOne(doc);\n    const mqttMsg = {\n        topic: `tapkids/${aula}/${band}/${kind}`,\n        payload: kind === \"cmd\" ? { id: ref, action, ...(params || {}) } : { id: ref, ...params },\n        qos: 1,\n        retain: kind === \"config\"   // la configuracion se queda en el broker\n    };\n    return { doc, mqttMsg };\n}\n\n// POST /api/cmd   { \"band\": \"b01\", \"action\": \"test_led\" }\nconst b = msg.req.body || {};\nconst band = String(b.band || \"b01\");\nconst ACCIONES = { test_led: [], test_buzzer: [], test_vibration: [] };\nif (!/^[A-Za-z0-9_-]{1,20}$/.test(band) || !(b.action in ACCIONES)) {\n    msg.statusCode = 400;\n    msg.payload = { ok: false, error: \"Accion o pulsera no valida\", acciones: Object.keys(ACCIONES) };\n    return [null, msg, null];\n}\nconst params = {};\nfor (const k of ACCIONES[b.action]) {\n    const v = Number(b[k]);\n    if (!Number.isFinite(v)) {\n        msg.statusCode = 400;\n        msg.payload = { ok: false, error: `Falta el parametro numerico ${k}` };\n        return [null, msg, null];\n    }\n    params[k] = v;\n}\nconst { doc, mqttMsg } = await enviarOrden(band, \"cmd\", b.action, Object.keys(params).length ? params : null);\nmsg.statusCode = 202;\nmsg.payload = { ok: true, ref: doc.ref };\nreturn [mqttMsg, msg, { payload: { type: \"command\", data: doc } }];\n",
+        "outputs": 3,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 420,
+        "y": 330,
+        "wires": [
+            [
+                "mqtt_out"
+            ],
+            [
+                "resp"
+            ],
+            [
+                "f_difundir2"
+            ]
+        ],
+        "info": ""
+    },
+    {
+        "id": "http_config",
+        "type": "http in",
+        "z": "tab_api",
+        "name": "POST /api/config",
+        "url": "/api/config",
+        "method": "post",
+        "upload": false,
+        "swaggerDoc": "",
+        "x": 160,
+        "y": 390,
+        "wires": [
+            [
+                "f_api_config"
+            ]
+        ]
+    },
+    {
+        "id": "f_api_config",
+        "type": "function",
+        "z": "tab_api",
+        "name": "Validar y enviar configuracion",
+        "func": "\n// Crea la orden, la guarda en \"commands\" y prepara el mensaje MQTT.\nasync function enviarOrden(band, kind, action, params) {\n    const db = global.get(\"db\");\n    const estado = (global.get(\"estado\") || {})[band] || {};\n    const aula = estado.status?.aula || env.get(\"AULA_DEFECTO\") || \"aula3B\";\n    const ref = \"w\" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);\n    const doc = { ts: new Date(), band, aula, kind, ref, action: action || null,\n                  params: params || null, source: \"web\", ack: null };\n    await db.collection(\"commands\").insertOne(doc);\n    const mqttMsg = {\n        topic: `tapkids/${aula}/${band}/${kind}`,\n        payload: kind === \"cmd\" ? { id: ref, action, ...(params || {}) } : { id: ref, ...params },\n        qos: 1,\n        retain: kind === \"config\"   // la configuracion se queda en el broker\n    };\n    return { doc, mqttMsg };\n}\n\n// POST /api/config  { \"band\":\"b01\", \"lux_on\":8, \"lux_off\":12, \"buzzer\":false, ... }\n// Se valida igual que en el firmware y se envia la configuracion COMPLETA (retained).\nconst b = msg.req.body || {};\nconst band = String(b.band || \"b01\");\nconst estado = (global.get(\"estado\") || {})[band] || {};\nconst actual = estado.status?.config || {\n    lux_on: 10, lux_off: 15, db_on: 70, db_off: 65, win_ms: 500, dwell_s: 5, ctx_period_s: 30, buzzer: true\n};\nconst c = { ...actual };\nconst NUMERICOS = [\"lux_on\", \"lux_off\", \"db_on\", \"db_off\", \"win_ms\", \"dwell_s\", \"ctx_period_s\"];\nfor (const k of NUMERICOS) {\n    if (b[k] !== undefined && b[k] !== \"\") {\n        const v = Number(b[k]);\n        if (!Number.isFinite(v)) { msg.statusCode = 400; msg.payload = { ok: false, error: `${k} no es un numero` }; return [null, msg, null]; }\n        c[k] = v;\n    }\n}\nif (b.buzzer !== undefined) c.buzzer = b.buzzer === true || b.buzzer === \"true\";\nfor (const k of [\"win_ms\", \"dwell_s\", \"ctx_period_s\"]) c[k] = Math.round(c[k]);\n\nconst error =\n    (c.lux_on < 0 || c.lux_on > 1000) ? \"lux_on fuera de rango (0-1000)\" :\n    (c.lux_off <= c.lux_on || c.lux_off > 2000) ? \"lux_off debe ser mayor que lux_on\" :\n    (c.db_on < 30 || c.db_on > 120) ? \"db_on fuera de rango (30-120)\" :\n    (c.db_off >= c.db_on || c.db_off < 20) ? \"db_off debe ser menor que db_on\" :\n    (c.win_ms < 200 || c.win_ms > 2000) ? \"win_ms fuera de rango (200-2000)\" :\n    (c.dwell_s < 0 || c.dwell_s > 60) ? \"dwell_s fuera de rango (0-60)\" :\n    (c.ctx_period_s < 5 || c.ctx_period_s > 600) ? \"ctx_period_s fuera de rango (5-600)\" : \"\";\nif (error) { msg.statusCode = 400; msg.payload = { ok: false, error }; return [null, msg, null]; }\n\nconst { doc, mqttMsg } = await enviarOrden(band, \"config\", null, c);\nmsg.statusCode = 202;\nmsg.payload = { ok: true, ref: doc.ref, config: c };\nreturn [mqttMsg, msg, { payload: { type: \"command\", data: doc } }];\n",
+        "outputs": 3,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 420,
+        "y": 390,
+        "wires": [
+            [
+                "mqtt_out"
+            ],
+            [
+                "resp"
+            ],
+            [
+                "f_difundir2"
+            ]
+        ],
+        "info": ""
+    },
+    {
+        "id": "http_attended",
+        "type": "http in",
+        "z": "tab_api",
+        "name": "POST /api/events/:id/attended",
+        "url": "/api/events/:id/attended",
+        "method": "post",
+        "upload": false,
+        "swaggerDoc": "",
+        "x": 160,
+        "y": 450,
+        "wires": [
+            [
+                "f_api_attended"
+            ]
+        ]
+    },
+    {
+        "id": "f_api_attended",
+        "type": "function",
+        "z": "tab_api",
+        "name": "Marcar atendido",
+        "func": "\n// Crea la orden, la guarda en \"commands\" y prepara el mensaje MQTT.\nasync function enviarOrden(band, kind, action, params) {\n    const db = global.get(\"db\");\n    const estado = (global.get(\"estado\") || {})[band] || {};\n    const aula = estado.status?.aula || env.get(\"AULA_DEFECTO\") || \"aula3B\";\n    const ref = \"w\" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);\n    const doc = { ts: new Date(), band, aula, kind, ref, action: action || null,\n                  params: params || null, source: \"web\", ack: null };\n    await db.collection(\"commands\").insertOne(doc);\n    const mqttMsg = {\n        topic: `tapkids/${aula}/${band}/${kind}`,\n        payload: kind === \"cmd\" ? { id: ref, action, ...(params || {}) } : { id: ref, ...params },\n        qos: 1,\n        retain: kind === \"config\"   // la configuracion se queda en el broker\n    };\n    return { doc, mqttMsg };\n}\n\n// POST /api/events/:id/attended  -> el profesor marca el mensaje como atendido\n// y se avisa a la pulsera (orden \"attended\": LED blanco + vibracion larga).\nconst db = global.get(\"db\");\nconst ObjectId = global.get(\"ObjectId\");\nlet id;\ntry { id = new ObjectId(msg.req.params.id); }\ncatch (e) { msg.statusCode = 400; msg.payload = { ok: false, error: \"id no valido\" }; return [null, msg, null]; }\n\nconst ahora = new Date();\nconst ev = await db.collection(\"events\").findOneAndUpdate(\n    { _id: id, attended_at: null }, { $set: { attended_at: ahora } }, { returnDocument: \"after\" });\nif (!ev) {\n    msg.statusCode = 404;\n    msg.payload = { ok: false, error: \"Mensaje no encontrado o ya atendido\" };\n    return [null, msg, null];\n}\nconst { doc, mqttMsg } = await enviarOrden(ev.band, \"cmd\", \"attended\", null);\nmsg.statusCode = 200;\nmsg.payload = { ok: true, ref: doc.ref, attended_at: ahora };\nreturn [mqttMsg, msg, [\n    { payload: { type: \"attended\", data: { _id: ev._id, band: ev.band, attended_at: ahora } } },\n    { payload: { type: \"command\", data: doc } }\n]];\n",
+        "outputs": 3,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 420,
+        "y": 450,
+        "wires": [
+            [
+                "mqtt_out"
+            ],
+            [
+                "resp"
+            ],
+            [
+                "f_difundir2"
+            ]
+        ],
+        "info": ""
+    },
+    {
+        "id": "resp",
+        "type": "http response",
+        "z": "tab_api",
+        "name": "Responder",
+        "statusCode": "",
+        "headers": {
+            "Cache-Control": "no-store"
+        },
+        "x": 700,
+        "y": 180,
+        "wires": []
+    },
+    {
+        "id": "mqtt_out",
+        "type": "mqtt out",
+        "z": "tab_api",
+        "name": "A la pulsera (cmd / config)",
+        "topic": "",
+        "qos": "",
+        "retain": "",
+        "respTopic": "",
+        "contentType": "",
+        "userProps": "",
+        "correl": "",
+        "expiry": "",
+        "broker": "broker",
+        "x": 720,
+        "y": 370,
+        "wires": []
+    },
+    {
+        "id": "f_difundir2",
+        "type": "function",
+        "z": "tab_api",
+        "name": "A JSON",
+        "func": "// El WebSocket envia texto: se convierte el objeto a JSON\nmsg.payload = JSON.stringify(msg.payload);\nreturn msg;\n",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 660,
+        "y": 450,
+        "wires": [
+            [
+                "ws_out2"
+            ]
+        ],
+        "info": ""
+    },
+    {
+        "id": "ws_out2",
+        "type": "websocket out",
+        "z": "tab_api",
+        "name": "/ws/live (web)",
+        "server": "ws_live",
+        "client": "",
+        "x": 840,
+        "y": 450,
+        "wires": []
+    },
+    {
+        "id": "catch_t2",
+        "type": "catch",
+        "z": "tab_api",
+        "name": "Errores",
+        "scope": null,
+        "uncaught": false,
+        "x": 110,
+        "y": 540,
+        "wires": [
+            [
+                "f_error"
+            ]
+        ]
+    },
+    {
+        "id": "f_error",
+        "type": "function",
+        "z": "tab_api",
+        "name": "Responder error 500",
+        "func": "// Si falla algo en una peticion de la web, se responde con un error 500\n// (en vez de dejar al navegador esperando) y queda registrado en el log.\nnode.error(`Error en ${msg.error?.source?.name || \"nodo\"}: ${msg.error?.message}`);\nif (msg.res) {\n    msg.statusCode = 500;\n    msg.payload = { ok: false, error: msg.error?.message || \"Error interno\" };\n    return msg;\n}\nreturn null;\n",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 330,
+        "y": 540,
+        "wires": [
+            [
+                "resp"
+            ]
+        ],
+        "info": ""
+    }
+]

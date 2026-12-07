@@ -1,0 +1,124 @@
+/* Estilos comunes de las dos paginas de TapKids */
+
+/* Colores de los mensajes = colores del LED de la pulsera */
+:root {
+  --verde-oscuro: #1f3b34;
+  --fondo: #f4f6f5;
+  --texto: #1c2421;
+  --gris: #5f6b66;
+  --borde: #d5ddd9;
+  --rojo: #c8362c;  --rojo-claro: #fbeae8;
+  --azul: #2a62c9;  --azul-claro: #e8eefb;
+  --verde: #23854f; --verde-claro: #e5f4eb;
+}
+
+body {
+  margin: 0;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-size: 17px;
+  color: var(--texto);
+  background: var(--fondo);
+}
+
+header {
+  background: var(--verde-oscuro);
+  color: white;
+  padding: 12px 30px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 30px;
+}
+header h1 { margin: 0; font-size: 26px; }
+header nav { margin-left: auto; }
+header nav a { color: white; margin-left: 20px; text-decoration: none; }
+header nav a.activa { border-bottom: 2px solid white; }
+
+main { max-width: 1150px; margin: 0 auto; padding: 20px 30px 40px; }
+h2 { font-size: 20px; margin: 30px 0 12px; }
+
+/* Punto de estado: verde conectado, rojo desconectado */
+.punto { display: inline-block; width: 11px; height: 11px; border-radius: 50%; background: #999; margin-right: 6px; }
+.punto.on { background: #5fd18e; }
+.punto.off { background: #ff7a6e; }
+
+.aviso { background: #fdf1dc; border-left: 4px solid #b26a00; padding: 10px 14px; margin: 0 0 15px; }
+
+/* Puntos que representan las pulsaciones (1, 2 o 3) */
+.toques { letter-spacing: 3px; }
+
+.help  { color: var(--rojo); }
+.leave { color: var(--azul); }
+.yes   { color: var(--verde); }
+
+/* ---------- Vista del profesor ---------- */
+/* Un recuadro grande por cada mensaje sin atender */
+.mensaje-grande {
+  background: white;
+  border: 3px solid var(--borde);
+  border-radius: 12px;
+  padding: 25px 35px;
+  margin-bottom: 15px;
+  display: flex;
+  align-items: center;
+  gap: 20px;
+}
+.mensaje-grande.help  { border-color: var(--rojo);  background: var(--rojo-claro); }
+.mensaje-grande.leave { border-color: var(--azul);  background: var(--azul-claro); }
+.mensaje-grande.yes   { border-color: var(--verde); background: var(--verde-claro); }
+.mensaje-grande .contenido { flex: 1; }
+.mensaje-grande .texto { margin: 0 0 6px; font-size: 52px; font-weight: bold; line-height: 1.1; }
+.mensaje-grande .toques { font-size: 24px; }
+.mensaje-grande .cuando { margin: 6px 0 0; font-size: 20px; color: var(--texto); }
+.mensaje-grande button {
+  font-size: 20px;
+  font-weight: bold;
+  padding: 14px 26px;
+  border-radius: 8px;
+  border: 2px solid currentColor;
+  background: white;
+  color: inherit;
+  cursor: pointer;
+}
+.mensaje-grande button:hover { background: var(--texto); border-color: var(--texto); color: white; }
+.mensaje-grande button:disabled { opacity: 0.6; cursor: wait; }
+
+.sin-mensajes {
+  border: 2px dashed var(--borde);
+  border-radius: 12px;
+  padding: 35px;
+  text-align: center;
+  font-size: 22px;
+  color: var(--gris);
+}
+
+/* Historial (pequeño) */
+.historial { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--borde); }
+.historial li { display: flex; gap: 20px; padding: 8px 0; border-bottom: 1px solid var(--borde); align-items: center; }
+.historial .hora { color: var(--gris); width: 60px; }
+.historial .toques { width: 50px; }
+.historial .estado { margin-left: auto; color: var(--gris); font-size: 15px; }
+
+/* Nombre del alumno encima del mensaje */
+.mensaje-grande .alumno { margin: 0 0 4px; font-size: 22px; font-weight: bold; color: var(--texto); }
+.historial .alumno { width: 170px; color: var(--texto); }
+
+/* Pulseras en la cabecera */
+.chip-pulsera { margin-right: 18px; white-space: nowrap; }
+
+/* Avisos de bateria baja / pulsera desconectada */
+.aviso-pulsera { background: var(--rojo-claro); border-left: 4px solid var(--rojo); padding: 10px 14px; margin: 0 0 10px; font-size: 18px; }
+
+.nota { color: var(--gris); font-size: 15px; }
+.alumnos { border-collapse: collapse; background: white; border: 1px solid var(--borde); }
+.alumnos th, .alumnos td { text-align: left; padding: 7px 14px; border-bottom: 1px solid var(--borde); }
+.alumnos th { background: #eef2f0; font-weight: normal; color: var(--gris); }
+.alumnos input { font-size: 16px; padding: 4px 6px; width: 200px; }
+
+@media (max-width: 600px) {
+  header, main { padding-left: 15px; padding-right: 15px; }
+  .mensaje-grande { padding: 20px; flex-direction: column; align-items: stretch; }
+  .mensaje-grande .texto { font-size: 36px; }
+  .historial .estado { display: none; }
+  .historial .alumno { width: auto; }
+}

@@ -5,3 +5,13 @@ server/mosquitto/config/passwd
 
 # Contrasenas para docker compose (ver server/.env.example)
 server/.env
+
+# Archivos que Node-RED genera solo en server/nodered (no hace falta subirlos)
+server/nodered/.config.*.json
+server/nodered/.*.backup
+server/nodered/package.json
+server/nodered/package-lock.json
+server/nodered/node_modules/
+server/nodered/lib/
+server/nodered/context/
+.vscode/

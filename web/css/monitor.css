@@ -1,0 +1,44 @@
+/* Estilos solo del monitor */
+
+.selector { font-size: 18px; margin: 0 0 15px; }
+.selector select { font-size: 17px; padding: 5px 8px; margin-left: 6px; }
+
+.columnas { display: grid; grid-template-columns: repeat(3, 1fr); gap: 15px; }
+.columnas.dos { grid-template-columns: repeat(2, 1fr); }
+
+.caja { background: white; border: 1px solid var(--borde); border-radius: 8px; padding: 5px 18px 15px; }
+.caja h2 { margin-top: 12px; }
+.caja h3 { font-size: 17px; margin: 14px 0 8px; }
+
+.datos { width: 100%; border-collapse: collapse; }
+.datos td { padding: 6px 0; border-bottom: 1px solid #eef2f0; }
+.datos td:first-child { color: var(--gris); }
+.datos td:last-child { text-align: right; }
+
+.nota { color: var(--gris); font-size: 15px; }
+.error { color: var(--rojo); }
+.ok { color: var(--verde); }
+
+.grafica { position: relative; height: 230px; }
+
+button {
+  font-size: 16px;
+  padding: 7px 14px;
+  margin: 0 6px 6px 0;
+  border: 1px solid var(--verde-oscuro);
+  border-radius: 6px;
+  background: white;
+  cursor: pointer;
+}
+button:hover { background: var(--verde-oscuro); color: white; }
+
+#form-umbrales label { display: block; margin-bottom: 10px; }
+#form-umbrales input { width: 70px; font-size: 16px; padding: 4px; }
+
+.ordenes { width: 100%; border-collapse: collapse; background: white; border: 1px solid var(--borde); }
+.ordenes th, .ordenes td { text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--borde); }
+.ordenes th { background: #eef2f0; font-weight: normal; color: var(--gris); }
+
+@media (max-width: 900px) {
+  .columnas, .columnas.dos { grid-template-columns: 1fr; }
+}
