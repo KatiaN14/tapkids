@@ -135,6 +135,30 @@ Desde la carpeta `server`:
 
 ---
 
+## Pulsera simulada (para trabajar sin la placa)
+
+`server/simulador/simulador.py` se conecta al broker como la pulsera `b01` y manda **los mismos mensajes que la ESP32** (`event`, `ctx`, `status`, `ack`); también obedece `cmd` y `config`. Sirve para desarrollar Node-RED y la web sin hardware, y como plan B en la demo. **No la uses a la vez que la placa real** (las dos serían `b01`).
+
+1. Crea `server/.env` copiando `server/.env.example` y pon la contraseña de `b01` (este archivo no se sube a GitHub).
+2. Desde la carpeta `server`:
+
+| Quiero… | Comando |
+|---|---|
+| Arrancar el simulador | `docker compose --profile sim up -d` |
+| Ver lo que hace | `docker compose logs -f simulador` |
+| Pararlo | `docker compose stop simulador` |
+
+Manda una pulsación aleatoria cada 20–90 s y luz/ruido cada 30 s (con ratos de penumbra y de aula ruidosa). Órdenes extra solo del simulador, publicadas en `tapkids/aula3B/b01/cmd`:
+
+| Mensaje | Efecto |
+|---|---|
+| `{"id":"s1","action":"sim_press","taps":2}` | Simula 1, 2 o 3 pulsaciones |
+| `{"id":"s2","action":"sim_light","lux":5}` | Fuerza la luz (penumbra) |
+| `{"id":"s3","action":"sim_noise","db":80}` | Fuerza el ruido (aula ruidosa) |
+| `{"id":"s4","action":"sim_auto"}` | Vuelve a luz y ruido automáticos |
+
+---
+
 ## Topics MQTT y permisos
 
 Estructura: `tapkids/<aula>/<pulsera>/<tipo>`

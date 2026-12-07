@@ -29,6 +29,32 @@ services:
         chmod 0700 /mosquitto/secure && chmod 0600 /mosquitto/secure/* &&
         exec mosquitto -c /mosquitto/config/mosquitto.conf
 
+  # ---------------------------------------------------------------------------
+  # Pulsera simulada (OPCIONAL): se hace pasar por la pulsera b01 y manda los
+  # mismos mensajes que la ESP32. Sirve para probar Node-RED y la web sin placa.
+  # Solo arranca si se pide:   docker compose --profile sim up -d
+  # Pararla:                   docker compose stop simulador
+  # NO usarla a la vez que la placa real (las dos serian "b01").
+  # ---------------------------------------------------------------------------
+  simulador:
+    image: python:3.12-alpine           # Python ligero, no hay que instalar nada en el PC
+    container_name: tapkids-simulador
+    profiles: ["sim"]                   # no arranca con un "docker compose up" normal
+    depends_on:
+      - mosquitto
+    environment:
+      MQTT_HOST: mosquitto              # dentro de Docker, el broker se llama como su servicio
+      MQTT_PORT: "1883"
+      MQTT_USER: b01
+      MQTT_PASS: ${B01_PASS}            # se lee del archivo server/.env (no se sube a GitHub)
+      SIM_EVENT_MIN_S: "20"             # una pulsacion aleatoria cada 20-90 s
+      SIM_EVENT_MAX_S: "90"
+      PYTHONUNBUFFERED: "1"             # que los mensajes salgan al momento en los logs
+    volumes:
+      - ./simulador:/app:ro             # el codigo del simulador (solo lectura)
+    command: sh -c "pip install --quiet --disable-pip-version-check paho-mqtt==2.1.0 && python /app/simulador.py"
+    restart: unless-stopped
+
   # En el futuro se anadiran aqui:  nodered  y  mongo
 
 # Volumenes con nombre: Docker los guarda aparte y sobreviven a "docker compose down"
