@@ -61,6 +61,10 @@ tapkids/
 
 ## Puesta en marcha (primera vez, paso a paso)
 
+> **Cómo abrir PowerShell dentro de una carpeta** (se usa en todos los pasos): abre la carpeta en el Explorador de archivos, haz **clic derecho en un hueco vacío → Abrir en Terminal**. O en cualquier PowerShell escribe `cd` seguido de la ruta, por ejemplo:
+> `cd C:\Users\TU_USUARIO\Documents\GitHub\tapkids\server`
+> A la izquierda debe verse `PS C:\...\tapkids\server>`.
+
 ### 1. Instalar Docker Desktop (solo una vez por ordenador)
 
 1. Abre **PowerShell como administrador** (tecla Windows → escribe `powershell` → clic derecho → *Ejecutar como administrador*) y ejecuta:
@@ -96,31 +100,79 @@ docker compose run --rm mosquitto mosquitto_passwd -b /mosquitto/config/passwd n
 
 Debe responder `Adding password for user b01` y `Adding password for user nodered`.
 
-En `server/.env` (cópialo de `.env.example`) pon **las mismas** contraseñas: `B01_PASS` = la de `b01` y `NODERED_MQTT_PASS` = la de `nodered`. Node-RED y el simulador las leen de ahí.
 (La primera vez tarda un poco porque descarga la imagen de Mosquitto. Un aviso sobre *permissions* es normal.)
 
 > ⚠️ El `-c` del primer comando **crea el archivo desde cero** (borra los usuarios que hubiera). Úsalo solo la primera vez.
 
-### 4. Arrancar los servidores
+### 4. Crear el archivo `server/.env` con todas las contraseñas (solo una vez)
 
-Desde la carpeta `server`:
+Docker lee las contraseñas de este archivo. Tampoco se sube a GitHub. Desde la carpeta `server`:
 
 ```powershell
-docker compose up -d
+copy .env.example .env
+notepad .env
+```
+
+Se abre en el Bloc de notas. Rellena **las cinco** líneas, guarda (Ctrl+S) y cierra:
+
+| Variable | Qué poner |
+|---|---|
+| `B01_PASS` | La contraseña de `b01` (la misma del paso 3) |
+| `NODERED_MQTT_PASS` | La contraseña de `nodered` (la misma del paso 3) |
+| `MONGO_ROOT_USER` | `admin` |
+| `MONGO_ROOT_PASS` | Una contraseña para el administrador de MongoDB |
+| `MONGO_APP_PASS` | Una contraseña para el usuario de Node-RED en MongoDB |
+
+> ⚠️ **Hazlo antes de arrancar los servidores por primera vez.** MongoDB crea sus usuarios solo la primera vez que arranca. Si arranca sin estas contraseñas, Node-RED no podrá conectarse a la base de datos (ver *Problemas frecuentes*).
+>
+> El archivo se llama `.env` (empieza por punto). Si no lo ves en el Explorador: *Vista → Mostrar → Elementos ocultos*.
+
+### 5. Arrancar los servidores
+
+Con Docker Desktop abierto, desde la carpeta `server`:
+
+```powershell
+docker compose up -d --build
 docker compose ps
 ```
 
-En la columna **STATUS** debe poner **`Up ...`**. Espera 10 segundos y repite `docker compose ps`: si cambia a `Restarting`, mira la sección *Problemas frecuentes*.
+La primera vez tarda unos minutos (descarga MongoDB y prepara Node-RED). Deben aparecer **tres** contenedores: `tapkids-mosquitto`, `tapkids-mongo` y `tapkids-nodered`, con **STATUS** `Up ...` (en mongo, `Up ... (healthy)`). Espera 10 segundos y repite `docker compose ps`: si alguno cambia a `Restarting`, mira la sección *Problemas frecuentes*.
 
-### 5. Comprobar que el broker funciona (MQTT Explorer)
+### 6. Probar todo con la pulsera simulada (sin placa)
+
+1. Desde la carpeta `server`:
+   ```powershell
+   docker compose --profile sim up -d
+   ```
+2. Abre en el navegador **http://localhost:1880/monitor.html**. En unos segundos debe poner **Pulsera: conectada**, **Broker MQTT: conectado** y valores de luz y ruido.
+3. Pulsa **Probar LED**: en *Órdenes enviadas* debe aparecer **OK LED rojo, verde y azul**. Esto demuestra que la orden llegó a la pulsera y que respondió.
+4. Abre **http://localhost:1880/** (vista del profesor). El simulador manda un mensaje cada 20–90 s: aparecerá en grande. Pulsa **Atendido** y debe pasar al historial.
+
+Si todo esto funciona, tu ordenador está listo. ✅ Para parar el simulador: `docker compose stop simulador`.
+
+### 7. (Opcional) Ver los mensajes MQTT con MQTT Explorer
 
 1. Instala **MQTT Explorer** desde https://mqtt-explorer.com/ (fila *Windows* → *installer*).
 2. Crea una conexión nueva (**+**):
    - Host: `localhost` · Port: `1883` · Protocol: `mqtt://`
    - Username: `nodered` · Password: la acordada
 3. **CONNECT**.
-4. En **Publish** (abajo a la derecha): topic `tapkids/aula3B/b01/event`, marca **json**, escribe `{"msg":"HELP","taps":1,"seq":1}` y pulsa **PUBLISH**.
-5. A la izquierda debe aparecer `tapkids → aula3B → b01 → event` con el mensaje. ✅
+4. A la izquierda aparece el árbol `tapkids → aula3B → b01` con todo lo que mandan la pulsera (o el simulador) y Node-RED. Sirve para ver qué viaja por MQTT cuando algo no funciona.
+
+### 8. Probar con la placa real (ESP32)
+
+1. **Arduino IDE**: instala desde https://www.arduino.cc/en/software. En *Herramientas → Placa → Gestor de placas* instala **esp32** (de Espressif Systems). En *Herramientas → Gestionar librerías* instala **MQTT** (de Joel Gaehwiler) y **ArduinoJson** (de Benoit Blanchon).
+2. Abre `firmware/tapkids/tapkids.ino`. Arriba del todo cambia `#define MODO_WOKWI 1` por **`#define MODO_WOKWI 0`** (con 1 usa los pines y tiempos del simulador Wokwi).
+3. En la misma carpeta, copia `secrets.example.h` como **`secrets.h`** y rellena la *Opción A*:
+   - `WIFI_SSID` / `WIFI_PASS`: una Wi-Fi de **2,4 GHz** en la que estén **la placa y tu PC** (por ejemplo, la zona Wi-Fi del móvil). eduroam no sirve.
+   - `MQTT_HOST`: la IP de tu PC en esa red (en PowerShell: `ipconfig` → *Dirección IPv4* del adaptador Wi-Fi).
+   - `MQTT_PASS`: la contraseña de `b01`.
+4. *Herramientas → Placa*: **ESP32 Dev Module** (o LOLIN D32) y el puerto COM de la placa. Pulsa **Subir**.
+5. Abre el *Monitor Serie* a **115200** baudios: debe conectarse al Wi-Fi y luego al broker.
+6. **Para el simulador antes** (`docker compose stop simulador`): los dos se llaman `b01` y se echarían el uno al otro.
+7. Abre **http://localhost:1880/monitor.html** y prueba como en el paso 6.
+
+> Si la placa conecta al Wi-Fi pero no al broker, casi siempre es el **Firewall de Windows**: la primera vez que arrancó Docker, Windows preguntó si permitir el acceso en redes privadas. Si dijiste que no, ve a *Firewall de Windows Defender → Permitir una aplicación* y marca **Docker Desktop Backend** en *Privada*. Comprueba también que la IP del PC no haya cambiado.
 
 ---
 
@@ -149,8 +201,8 @@ Guarda **todo** lo que pasa en el sistema para poder mostrar históricos y gráf
 
 ### Primera vez
 
-1. En `server/.env` (cópialo de `.env.example` si aún no lo tienes) añade las tres contraseñas de Mongo: `MONGO_ROOT_USER`, `MONGO_ROOT_PASS` y `MONGO_APP_PASS`. Usad todos las mismas.
-2. Desde la carpeta `server`: `docker compose up -d`
+1. Las contraseñas de Mongo van en `server/.env` (paso 4 de la puesta en marcha) **antes** del primer arranque.
+2. Desde la carpeta `server`: `docker compose up -d --build`
 3. En `docker compose logs mongo` debe aparecer la línea `[tapkids] Base de datos lista: commands, events, readings, status`.
 4. Para ver los datos: instala **MongoDB Compass** y conéctate a `mongodb://nodered:MONGO_APP_PASS@localhost:27017/tapkids`.
 
@@ -304,6 +356,26 @@ Mira el motivo con `docker compose logs --tail 20 mosquitto`:
 
 **`docker` no se reconoce como comando**
 Docker Desktop no está instalado o no está abierto.
+
+**La web dice "No se pudo conectar con el servidor" o no carga**
+- ¿`docker compose ps` muestra `tapkids-nodered` con `Up`? Si no: `docker compose up -d --build`.
+- Mira los errores con `docker compose logs --tail 30 nodered`.
+- Abre la web desde **http://localhost:1880/**, nunca haciendo doble clic en el archivo `.html`.
+
+**En los logs de Node-RED aparece `Authentication failed` (MongoDB)**
+MongoDB arrancó por primera vez sin las contraseñas del `.env` (o con otras distintas) y ya no las vuelve a leer. Si la base de datos aún no tiene nada importante, bórrala y arranca de nuevo:
+```powershell
+docker compose down -v
+docker compose up -d --build
+```
+⚠️ `-v` borra **todos** los datos de MongoDB y los mensajes retenidos del broker.
+
+**En el monitor la pulsera sale "desconectada"**
+- Con el simulador: `docker compose --profile sim up -d` y mira `docker compose logs --tail 20 simulador`. Si pone `Not authorized`, la contraseña de `B01_PASS` en `.env` no coincide con la del `passwd`.
+- Con la placa: mira el *Monitor Serie* y la nota del Firewall del paso 8.
+
+**He hecho Pull y algo no funciona**
+Reconstruye por si cambió Node-RED: `docker compose up -d --build`.
 
 ---
 
